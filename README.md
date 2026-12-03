@@ -242,6 +242,13 @@ The servlet filter recognizes the following `init-param` values.
 | `spnego.exclude.dirs` | Comma-separated list of URL paths, relative to the context root, that should not be authenticated. |
 | `spnego.logger.level` | Logging verbosity from `1` (most verbose) to `7` (least verbose). |
 
+**Basic authentication asks the KDC for a service ticket.** A password the KDC accepts is not enough to sign a
+user in: the library then requests a service ticket for the server's own principal with the user's new ticket and
+accepts it with the server's key, so that an impostor KDC, which does not hold that key, cannot vouch for anyone.
+The server principal therefore has to be one the user's realm issues service tickets for (in Active Directory, the
+account of the server principal needs a service principal name), and a user of another realm needs a trust that
+leads to the server's realm, as Negotiate already does.
+
 ### Applying changed settings without a restart
 
 `SpnegoFilterConfig.getInstance(FilterConfig)` keeps the first configuration it parses for the

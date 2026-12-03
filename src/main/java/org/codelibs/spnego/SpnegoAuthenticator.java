@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.security.PrivilegedActionException;
+import java.security.PrivilegedExceptionAction;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -32,6 +33,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import javax.security.auth.Subject;
 import javax.security.auth.callback.CallbackHandler;
 import javax.security.auth.kerberos.KerberosPrincipal;
 import javax.security.auth.login.AppConfigurationEntry;
@@ -99,6 +101,9 @@ public final class SpnegoAuthenticator {
 
     private static final Logger LOGGER = Logger.getLogger(Constants.LOGGER_NAME);
     
+    /** Upper bound on the length of a failure text that comes from a KDC, as written to the log. */
+    private static final int MAX_LOGGED_REASON_LENGTH = 200;
+
     /** GSSContext is not thread-safe. */
     private static final Lock LOCK = new ReentrantLock();
     
@@ -561,7 +566,11 @@ public final class SpnegoAuthenticator {
             LOGGER.fine(() -> "logging in context: " + cntxt);
             // validate username/password by login/logout  
             cntxt.login();
-            cntxt.logout();
+            try {
+                verifyKdc(cntxt.getSubject());
+            } finally {
+                cntxt.logout();
+            }
 
             principal = new SpnegoPrincipal(username + '@' 
                     + this.serverPrincipal.getRealm()
@@ -579,6 +588,79 @@ public final class SpnegoAuthenticator {
         }
 
         return principal;
+    }
+
+    /**
+     * Checks that the KDC which accepted a Basic Auth password also holds the key of this server.
+     *
+     * <p>
+     * A successful password login only shows that whoever answered the request knew a key 
+     * derived from the password, which an impostor KDC can choose. So the user's new ticket 
+     * is exchanged for a service ticket to this server, and that ticket is accepted with the 
+     * server's own credential, as the token of a Negotiate request would be. Only a KDC that 
+     * holds the server's key can issue such a ticket.
+     * </p>
+     * 
+     * @param subject the subject of the user who has just logged in
+     * @throws LoginException if no ticket this server can accept was obtained
+     */
+    private void verifyKdc(final Subject subject) throws LoginException {
+        GSSContext context = null;
+        try {
+            final byte[] token = Subject.doAs(subject, (PrivilegedExceptionAction<byte[]>) this::newServiceToken);
+
+            SpnegoAuthenticator.LOCK.lock();
+            try {
+                context = SpnegoAuthenticator.MANAGER.createContext(this.serverCredentials);
+                context.acceptSecContext(token, 0, token.length);
+                if (!context.isEstablished()) {
+                    throw new GSSException(GSSException.FAILURE);
+                }
+            } finally {
+                SpnegoAuthenticator.LOCK.unlock();
+            }
+        } catch (final GSSException | PrivilegedActionException e) {
+            final Throwable cause = e instanceof PrivilegedActionException ? e.getCause() : e;
+            // the text may come from the KDC, which is the party in doubt here
+            final String text = String.valueOf(cause.getMessage()).replaceAll("[\\p{Cc}\\p{Cf}\\u2028\\u2029]", "?");
+            final String reason = text.length() > MAX_LOGGED_REASON_LENGTH ? text.substring(0, MAX_LOGGED_REASON_LENGTH) : text;
+            LOGGER.warning(() -> "Basic Auth refused: the password was accepted, but no service ticket for "
+                    + this.serverPrincipal.getName() + " that this server can verify was obtained: " + reason);
+            final LoginException failure = new LoginException("The KDC could not be verified.");
+            failure.initCause(cause);
+            throw failure;
+        } finally {
+            if (null != context) {
+                SpnegoAuthenticator.LOCK.lock();
+                try {
+                    context.dispose();
+                } catch (final GSSException e) {
+                    LOGGER.log(Level.WARNING, e, () -> "Dispose failed.");
+                } finally {
+                    SpnegoAuthenticator.LOCK.unlock();
+                }
+            }
+        }
+    }
+
+    /**
+     * Obtains a service ticket to this server for the current subject.
+     * 
+     * @return the token a client would send to this server
+     * @throws GSSException if no ticket can be obtained
+     */
+    private byte[] newServiceToken() throws GSSException {
+        final GSSContext context = SpnegoAuthenticator.MANAGER.createContext(this.serverCredentials.getName()
+                , SpnegoProvider.SPNEGO_OID
+                , SpnegoAuthenticator.MANAGER.createCredential(
+                        null, GSSCredential.DEFAULT_LIFETIME, SpnegoProvider.SPNEGO_OID, GSSCredential.INITIATE_ONLY)
+                , GSSContext.DEFAULT_LIFETIME);
+        try {
+            context.requestMutualAuth(false);
+            return context.initSecContext(new byte[0], 0, 0);
+        } finally {
+            context.dispose();
+        }
     }
 
     private SpnegoPrincipal doLocalhost() {

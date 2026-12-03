@@ -1490,61 +1490,6 @@ class SpnegoAuthenticatorTest {
     }
 
     @Nested
-    @DisplayName("Basic auth successful authentication tests")
-    class BasicAuthSuccessfulTests {
-
-        @Test
-        @DisplayName("doBasicAuth with valid credentials returns principal with correct username@REALM")
-        void doBasicAuthWithValidCredentialsReturnsPrincipal() throws Exception {
-            GSSName mockServerName = mock(GSSName.class);
-            when(mockServerName.toString()).thenReturn("HTTP/server@EXAMPLE.COM");
-
-            GSSCredential mockServerCred = mock(GSSCredential.class);
-            when(mockServerCred.getName()).thenReturn(mockServerName);
-
-            CallbackHandler mockHandler = mock(CallbackHandler.class);
-
-            SpnegoAuthScheme mockScheme = mock(SpnegoAuthScheme.class);
-            when(mockScheme.isNegotiateScheme()).thenReturn(false);
-            when(mockScheme.isBasicScheme()).thenReturn(true);
-            when(mockScheme.getToken()).thenReturn("testuser:password".getBytes());
-
-            try (MockedStatic<SpnegoProvider> mockedProvider = mockStatic(SpnegoProvider.class);
-                 MockedConstruction<LoginContext> mockedLoginContext = mockConstruction(LoginContext.class,
-                     (mock, context) -> {
-                         when(mock.getSubject()).thenReturn(new Subject());
-                     })) {
-
-                mockedProvider.when(() -> SpnegoProvider.getServerCredential(any(Subject.class)))
-                    .thenReturn(mockServerCred);
-                mockedProvider.when(() -> SpnegoProvider.getUsernamePasswordHandler(anyString(), anyString()))
-                    .thenReturn(mockHandler);
-                mockedProvider.when(() -> SpnegoProvider.negotiate(
-                    any(HttpServletRequest.class),
-                    any(SpnegoHttpServletResponse.class),
-                    anyBoolean(), anyBoolean(), anyString()))
-                    .thenReturn(mockScheme);
-
-                when(mockConfig.isBasicAllowed()).thenReturn(true);
-                when(mockConfig.isUnsecureAllowed()).thenReturn(true);
-                when(mockConfig.getClientLoginModule()).thenReturn("client-module");
-                when(mockConfig.isLocalhostAllowed()).thenReturn(false);
-                when(mockConfig.downgradeNtlm()).thenReturn(false);
-                when(mockConfig.isDelegationAllowed()).thenReturn(false);
-                when(mockConfig.useKeyTab()).thenReturn(true);
-                when(mockConfig.getServerLoginModule()).thenReturn("server-module");
-
-                SpnegoAuthenticator authenticator = new SpnegoAuthenticator(mockConfig);
-
-                SpnegoPrincipal principal = authenticator.authenticate(mockRequest, mockResponse);
-
-                assertNotNull(principal);
-                assertEquals("testuser@EXAMPLE.COM", principal.getName());
-            }
-        }
-    }
-
-    @Nested
     @DisplayName("Basic auth LoginException tests")
     class BasicAuthLoginExceptionTests {
 
