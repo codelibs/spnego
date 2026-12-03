@@ -72,7 +72,7 @@ public final class SpnegoProvider {
     private static final GSSManager MANAGER = GSSManager.getInstance();
 
     /** GSS-API mechanism "1.3.6.1.5.5.2". */
-    private static final Oid SPNEGO_OID = SpnegoProvider.getOid();
+    static final Oid SPNEGO_OID = SpnegoProvider.getOid();
 
     /*
      * This is a utility class (not a Singleton).
