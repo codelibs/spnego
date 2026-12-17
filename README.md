@@ -43,14 +43,14 @@ The library is published to Maven Central under the coordinates `org.codelibs:sp
 <dependency>
     <groupId>org.codelibs</groupId>
     <artifactId>spnego</artifactId>
-    <version>1.2.1</version>
+    <version>1.2.4</version>
 </dependency>
 ```
 
 ### Gradle
 
 ```groovy
-implementation 'org.codelibs:spnego:1.2.1'
+implementation 'org.codelibs:spnego:1.2.4'
 ```
 
 The Jakarta Servlet and JAX-WS dependencies are declared with `provided` scope and are expected to be
